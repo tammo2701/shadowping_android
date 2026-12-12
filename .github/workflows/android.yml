@@ -31,10 +31,12 @@ jobs:
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
 
       - name: Accept Android SDK licenses
-        run: yes | "$SDKMANAGER" --licenses > /dev/null
+        run: |
+          yes | "$SDKMANAGER" --licenses > /dev/null
 
       - name: Install Android SDK 36
-        run: "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+        run: |
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
