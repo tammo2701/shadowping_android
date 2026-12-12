@@ -90,28 +90,33 @@ class ShadowPingForegroundService : Service() {
             return
         }
 
-        val providers = runCatching { locationManager.getProviders(true) }.getOrDefault(emptyList())
-        val provider = when {
-            LocationManager.GPS_PROVIDER in providers -> LocationManager.GPS_PROVIDER
-            LocationManager.NETWORK_PROVIDER in providers -> LocationManager.NETWORK_PROVIDER
-            else -> null
-        } ?: run {
+        val providers = runCatching { locationManager.getProviders(true) }
+            .getOrDefault(emptyList())
+            .filter { it == LocationManager.GPS_PROVIDER || it == LocationManager.NETWORK_PROVIDER }
+        if (providers.isEmpty()) {
             stopSelf()
             return
         }
 
-        runCatching {
-            locationManager.getLastKnownLocation(provider)
-                ?.takeIf { System.currentTimeMillis() - it.time <= maxOf(intervalSeconds * 2_000L, 60_000L) }
-                ?.let(::publishLocation)
-            locationManager.requestLocationUpdates(
-                provider,
-                intervalSeconds * 1000L,
-                0f,
-                locationListener,
-                Looper.getMainLooper()
-            )
-        }.onFailure { stopSelf() }
+        // Request every available provider. GPS alone can leave the app without
+        // a fix indoors; network location remains a fallback in that case.
+        var startedProviderCount = 0
+        for (provider in providers) {
+            runCatching {
+                locationManager.getLastKnownLocation(provider)
+                    ?.takeIf { System.currentTimeMillis() - it.time <= maxOf(intervalSeconds * 2_000L, 60_000L) }
+                    ?.let(::publishLocation)
+                locationManager.requestLocationUpdates(
+                    provider,
+                    intervalSeconds * 1000L,
+                    0f,
+                    locationListener,
+                    Looper.getMainLooper()
+                )
+                startedProviderCount += 1
+            }
+        }
+        if (startedProviderCount == 0) stopSelf()
     }
 
     private fun publishLocation(location: Location) {

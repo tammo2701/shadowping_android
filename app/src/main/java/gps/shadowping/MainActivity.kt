@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.BroadcastReceiver
 import android.content.Intent
@@ -59,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
@@ -66,6 +68,7 @@ private const val SHADOWPING_HOST = "shadowping.twils.de"
 private const val START_URL = "https://shadowping.twils.de"
 private const val AUTH_CALLBACK_SCHEME = "shadowping"
 private const val AUTH_CALLBACK_HOST = "auth-callback"
+private const val CHECK_APP_HOST = "check-app"
 private const val ACTION_LOCATION_UPDATE = "gps.shadowping.LOCATION_UPDATE"
 private const val ACTION_UPDATE_INTERVAL = "gps.shadowping.UPDATE_INTERVAL"
 private const val PERMISSION_PREFS = "permission_setup"
@@ -107,7 +110,7 @@ class MainActivity : ComponentActivity() {
         isDarkTheme = getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark_mode", systemIsDark)
         ContextCompat.registerReceiver(this, locationReceiver, IntentFilter(ACTION_LOCATION_UPDATE), ContextCompat.RECEIVER_NOT_EXPORTED)
         val data = intent?.data
-        if (data?.scheme == "shadowping" && data.host == "check-app") {
+        if (data?.scheme == AUTH_CALLBACK_SCHEME && data.host == CHECK_APP_HOST) {
             finish()
             return
         }
@@ -125,7 +128,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        launchUrl = resolveLaunchUrl(intent.data)
+        val data = intent.data
+        if (data?.scheme == AUTH_CALLBACK_SCHEME && data.host == CHECK_APP_HOST) {
+            finish()
+            return
+        }
+        launchUrl = resolveLaunchUrl(data)
         webView?.let {
             it.tag = launchUrl
             it.loadUrl(launchUrl)
@@ -523,6 +531,25 @@ private fun configureShadowPingWebView(webView: WebView) {
 
 class AndroidBridge(private val context: Context) {
     @Volatile var notificationPermissionRequester: (() -> Unit)? = null
+
+    private fun notificationsEnabled(): Boolean =
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    private fun appContentIntent(): PendingIntent = PendingIntent.getActivity(
+        context,
+        0,
+        Intent(context, MainActivity::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private fun openNotificationSettings() {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            })
+        }
+    }
+
     @JavascriptInterface fun isNativeWrapper(): Boolean = true
     @JavascriptInterface fun setTheme(isDark: Boolean) {
         (context as? MainActivity)?.setAppTheme(isDark)
@@ -561,7 +588,7 @@ class AndroidBridge(private val context: Context) {
             put("locationPermission", if (!hasLocation) "denied" else if (hasBackground) "always" else "while-in-use")
             put("backgroundLocationPermission", hasBackground)
             put("cameraPermission", if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) "granted" else "denied")
-            put("notificationPermission", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) "granted" else "denied")
+            put("notificationPermission", if (notificationsEnabled()) "granted" else "denied")
             put("batteryOptimizationIgnored", (context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true) || Build.VERSION.SDK_INT < Build.VERSION_CODES.M)
         }.toString()
     }
@@ -574,22 +601,23 @@ class AndroidBridge(private val context: Context) {
     @JavascriptInterface fun requestBatteryOptimizationExemption() {
         (context as? MainActivity)?.runOnUiThread { (context as? MainActivity)?.requestBatteryOptimizationExemption() }
     }
-    @JavascriptInterface fun getNotificationPermission(): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return "granted"
-        return if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) "granted" else "denied"
-    }
+    @JavascriptInterface fun getNotificationPermission(): String =
+        if (notificationsEnabled()) "granted" else "denied"
+
     @JavascriptInterface fun requestNotificationPermission(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        if (notificationsEnabled()) return true
+        val runtimePermissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        ) return true
-        val requester = notificationPermissionRequester ?: return false
-        (context as? ComponentActivity)?.runOnUiThread {
-            notificationPermissionRequester?.invoke()
+        if (runtimePermissionGranted) {
+            (context as? ComponentActivity)?.runOnUiThread { openNotificationSettings() }
+            return false
         }
+        val requester = notificationPermissionRequester ?: return false
+        (context as? ComponentActivity)?.runOnUiThread { requester.invoke() }
         return false
     }
     @JavascriptInterface fun showNotification(title: String, body: String, tag: String?): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        if (!notificationsEnabled()) return false
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(NotificationChannel("shadowping_alerts", "ShadowPing Hinweise", NotificationManager.IMPORTANCE_HIGH))
@@ -598,6 +626,7 @@ class AndroidBridge(private val context: Context) {
             .setSmallIcon(R.drawable.ic_shadowping_foreground_png)
             .setContentTitle(title)
             .setContentText(body)
+            .setContentIntent(appContentIntent())
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -608,9 +637,7 @@ class AndroidBridge(private val context: Context) {
     }
 
     @JavascriptInterface fun showLocationSentNotification(title: String, body: String): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return false
+        if (!notificationsEnabled()) return false
 
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -632,6 +659,7 @@ class AndroidBridge(private val context: Context) {
             .setSmallIcon(R.drawable.ic_shadowping_foreground_png)
             .setContentTitle(title)
             .setContentText(body)
+            .setContentIntent(appContentIntent())
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSilent(true)

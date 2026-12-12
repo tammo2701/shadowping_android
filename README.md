@@ -22,7 +22,7 @@ There is no separate Android WebSocket client and no second realtime backend. Ru
 
 ## Requirements
 
-- JDK 17
+- JDK 21 (Java 17 source/target compatibility)
 - Android SDK Platform 36 and corresponding build tools
 - Android Studio or the Android command-line SDK tools
 - Minimum device version: Android 8.0 / API 26
@@ -59,6 +59,10 @@ macOS/Linux:
 ```
 
 `installDebug` requires a connected device or running emulator with USB debugging enabled.
+
+## Continuous integration
+
+`.github/workflows/android.yml` builds the app and runs JVM unit tests on GitHub Actions with JDK 21 and Android SDK 36. Each successful run uploads `shadowping-debug-apk` as a workflow artifact. This allows build verification without requiring a local JDK or Android SDK.
 
 ## Release builds
 
