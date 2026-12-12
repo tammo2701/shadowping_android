@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Wir nutzen reines Schwarz (#000000) als Hintergrund, -->
+    <!-- damit das Icon perfekt zu deiner neuen Grafik passt. -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M0,0 H512 V512 H0 Z" />
+</vector>

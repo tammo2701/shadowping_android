@@ -1,15 +1,34 @@
-# Android Studio / Gradle
-/.gradle/
-/build/
-/.idea/
-/*.iml
+# Gradle and Android build output
+.gradle/
+build/
+**/build/
+.cxx/
+.externalNativeBuild/
 
-# Local configuration
-/local.properties
-/.gradle/
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
 
-# OS
+# Local SDK and signing configuration
+local.properties
+*.jks
+*.keystore
+*.pepk
+
+# Generated release packages belong in GitHub Releases, not git
+app/release/
+
+# Local audit/tool artifacts
+.artifacts/
+
+# Logs and OS files
+*.log
 .DS_Store
+Thumbs.db
 
-# Environment
-*.env
+# Environment files
+.env
+.env.*
+!.env.example

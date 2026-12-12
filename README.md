@@ -1,143 +1,123 @@
-# ShadowPing Android App
+# ShadowPing Android
 
-A GPS tag game client for Android built with Kotlin and Jetpack Compose.
+Native Android shell for the ShadowPing web app, built with Kotlin, Jetpack Compose, and a WebView bridge.
 
-## 📱 Features
-- Real-time GPS tracking with WebSocket support
-- Hunter vs Runner gameplay
-- Push notifications for game events
-- QR code scanning to join lobbies
-- Customizable game settings (radius, time limits, modes)
-- Team system with colored markers
+## Architecture
 
-## 🏗️ Tech Stack
-- **Language**: Kotlin 1.9+ + Jetpack Compose
-- **UI**: Jetpack Compose + WebView
-- **Location**: FusedLocationProviderClient with Priority High
-- **Notifications**: Firebase Messaging / NotificationCompat
-- **Network**: OkHttp + WebSocket (Java-WebSocket)
-- **Architecture**: MVVM with ViewModel + StateFlow
+The Android app deliberately shares the web application's account and game implementation:
 
-## 🛠️ Quick Start
+- Cloudflare Workers serves `https://shadowping.twils.de` and its static assets.
+- Supabase provides Auth, Postgres, and Realtime game/GPS updates.
+- The Android WebView uses the same Supabase Realtime channels as the browser.
+- Native Android code supplies foreground GPS tracking, permissions, local notifications, deep links, and release-update checks.
 
-```bash
-# Open in Android Studio
-open -a "Android Studio" .
+There is no separate Android WebSocket client and no second realtime backend. Running GPS updates through both Cloudflare and Supabase would duplicate state and would not inherently improve latency.
 
-# Or from command line
-./gradlew assembleDebug
+## Native functionality
 
-# Run on device/emulator
-./gradlew installDebug
-```
+- `MainActivity.kt` — WebView, JavaScript bridge, permissions, theme, camera/geolocation prompts, and auth deep links
+- `ShadowPingForegroundService.kt` — GPS/network location updates through Android `LocationManager`
+- `ReleaseUpdateWorker.kt` — periodic GitHub Release checks with WorkManager
+- `ui/theme/` — Compose theme resources
 
-## 📦 Requirements
-- Android API 21+ (min SDK) / API 33+ (target SDK)
-- Android Studio 2023.1+
-- Kotlin 1.9+
+## Requirements
 
-## 📋 Permissions Required (AndroidManifest.xml)
-| Permission | Purpose |
-|------------|---------|
-| `ACCESS_FINE_LOCATION` | Precise GPS tracking |
-| `ACCESS_COARSE_LOCATION` | Network-based location |
-| `ACCESS_BACKGROUND_LOCATION` | Background tracking (Q+) |
-| `FOREGROUND_SERVICE` | GPS tracking when app is hidden |
-| `POST_NOTIFICATIONS` | Game event notifications (Tiramisu+) |
-| `CAMERA` | QR code scanning |
+- JDK 17
+- Android SDK Platform 36 and corresponding build tools
+- Android Studio or the Android command-line SDK tools
+- Minimum device version: Android 8.0 / API 26
+- Target and compile SDK: API 36
 
-## 🔧 Configuration
+The project includes the Gradle wrapper; a system-wide Gradle installation is not required.
 
-### MainActivity Constants
-Edit `app/src/main/java/gps/shadowping/MainActivity.kt` to change:
-- `SHADOWPING_HOST`: Your Cloudflare Workers domain (`shadowping.twils.de`)
-- `START_URL`: Your web app URL
-- `AUTH_CALLBACK_SCHEME`: Custom scheme (`shadowping`)
-- `AUTH_CALLBACK_HOST`: Auth callback host (`auth-callback`)
+## Configure the Android SDK
 
-### Gradle Properties
+Android Studio normally writes `local.properties` automatically. For command-line builds, create it locally:
+
 ```properties
-# local.properties
-org.gradle.jvmargs=-Xmx2048m
-kotlin.code.style=official
+sdk.dir=C:\\Users\\YOUR_NAME\\AppData\\Local\\Android\\Sdk
 ```
 
-### AndroidManifest.xml
-Ensure these settings:
-- `android:allowBackup="true"`
-- `android:icon="@mipmap/ic_launcher"`
-- `android:label="@string/app_name"`
-- `android:theme="@style/Theme.ShadowPing.NoActionBar`
+`local.properties` is machine-specific and excluded from git. JDK and SDK locations must not be committed.
 
-## 📡 WebSocket Real-Time
-The app uses WebSocket connections to `wss://shadowping.twils.de/ws` for:
-- Live GPS position updates (every 5-30 seconds configurable)
-- Player proximity alerts (Hunter nearby warnings)
-- Game state changes (start/end, catch events)
-- Hunter/Runner role transitions
+## Build and test
 
-WebSocket channels:
-- `shadowping-alerts` - Proximity warnings
-- `shadowping-location` - GPS position broadcasts
-- `shadowping-game` - Game state events
+Windows:
 
-## 📦 Building
+```powershell
+.\gradlew.bat assembleDebug
+.\gradlew.bat testDebugUnitTest
+.\gradlew.bat installDebug
+```
+
+macOS/Linux:
 
 ```bash
-# Debug build
 ./gradlew assembleDebug
-
-# Release build (signed)
-./gradlew assembleRelease
-
-# Install debug on connected device
+./gradlew testDebugUnitTest
 ./gradlew installDebug
 ```
 
-## 🛠️ Development Notes
+`installDebug` requires a connected device or running emulator with USB debugging enabled.
 
-### Notification Permission
-```kotlin
-// Request POST_NOTIFICATIONS permission (Android 13+)
-if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-    ActivityCompat.requestPermissions(
-        this,
-        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-        REQUEST_CODE_NOTIFICATION_PERMISSION
-    )
-}
+## Release builds
+
+Use Android Studio's signing workflow or a local, non-committed signing configuration. Never commit keystore files or passwords.
+
+```powershell
+.\gradlew.bat assembleRelease
 ```
 
-### Background Location
-```kotlin
-// Add to manifest
-<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+The repository does not include release signing credentials. Publish APK/AAB artifacts through GitHub Releases in `tammo2701/shadowping_android`, not as files in the source repository.
 
-// Request at runtime (Android 13+)
-val launcher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.RequestPermission()
-) { granted ->
-    if (granted) {
-        // Permission granted - start foreground service
-        startForegroundService(intent)
-    }
-}
+The update checker reads the latest release from that Android repository. Create a release with a numeric tag such as `1.3` or `v1.3` and increment `versionCode`/`versionName` in `app/build.gradle.kts` before publishing.
+
+## Supabase Auth configuration
+
+Set the Supabase Site URL to:
+
+```text
+https://shadowping.twils.de
 ```
 
-### Android Bridge
-The `AndroidBridge` class exposes these methods to JavaScript:
-- `isNativeWrapper()` - Always returns `true`
-- `setTheme(isDark: Boolean)` - Toggle light/dark mode
-- `setGameTracking(enabled: Boolean, intervalSeconds: Int)` - Start/stop game tracking
-- `getAppStatus()` - Return status JSON (location, battery, notifications)
-- `openLocationSettings()` - Open app settings
-- `requestBatteryOptimizationExemption()` - Request battery optimization exemption
-- `showNotification(title, body, tag)` - Send system notification
-- `showLocationSentNotification(title, body)` - Send quiet location update notification
+Allow both redirect URLs:
 
-## 🌐 Deployment
-- Google Play Store submission via Android Studio
-- Or direct APK install from https://shadowping.twils.de on Android
+```text
+https://shadowping.twils.de/auth
+shadowping://auth-callback
+```
 
-## 📄 License
-MIT License - see LICENSE file for details.
+The app converts the native callback back into `https://shadowping.twils.de/auth` while preserving its query string and fragment.
+
+The manifest also declares HTTPS app links for `shadowping.twils.de`. Verified Android App Links require a matching `/.well-known/assetlinks.json` on the website with the release certificate's SHA-256 fingerprint. The custom `shadowping://auth-callback` scheme does not depend on that verification.
+
+## Permissions
+
+| Permission | Purpose |
+| --- | --- |
+| `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` | Gameplay location |
+| `ACCESS_BACKGROUND_LOCATION` | Location while the screen is off or the app is backgrounded |
+| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_LOCATION` | Active-game foreground GPS service |
+| `POST_NOTIFICATIONS` | Game and update notifications on Android 13+ |
+| `CAMERA` | WebView capture-code scanning |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Optional background-reliability prompt |
+
+Location tracking starts only when the web app calls `setGameTracking(true, intervalSeconds)` through the native bridge.
+
+## JavaScript bridge
+
+`window.AndroidShadowPing` exposes native functions including:
+
+- `isNativeWrapper()`
+- `setTheme(isDark)`
+- `setGameTracking(enabled, intervalSeconds)`
+- `getAppStatus()`
+- `openLocationSettings()`
+- `requestBatteryOptimizationExemption()`
+- `getNotificationPermission()` / `requestNotificationPermission()`
+- `showNotification(title, body, tag)`
+- `showLocationSentNotification(title, body)`
+
+## Repository policy
+
+Commit application source, resources, tests, version catalogs, and the Gradle wrapper. Do not commit `build/`, `.gradle/`, `.idea/`, `local.properties`, signing credentials, `.env` files, generated release packages, or local audit artifacts.

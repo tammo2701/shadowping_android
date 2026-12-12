@@ -402,7 +402,10 @@ class MainActivity : ComponentActivity() {
                             private fun handleUrl(uri: Uri): Boolean {
                                 return when {
                                     uri.scheme == "https" && uri.host == SHADOWPING_HOST -> false
-                                    uri.scheme == AUTH_CALLBACK_SCHEME && uri.host == AUTH_CALLBACK_HOST -> false
+                                    uri.scheme == AUTH_CALLBACK_SCHEME && uri.host == AUTH_CALLBACK_HOST -> {
+                                        launchUrl = resolveLaunchUrl(uri)
+                                        true
+                                    }
                                     else -> { openExternal(uri); true }
                                 }
                             }
