@@ -1,0 +1,15 @@
+# Android Studio / Gradle
+/.gradle/
+/build/
+/.idea/
+/*.iml
+
+# Local configuration
+/local.properties
+/.gradle/
+
+# OS
+.DS_Store
+
+# Environment
+*.env
